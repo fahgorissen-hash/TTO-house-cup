@@ -56,6 +56,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbxKoWWONPV4T9TAaUJtrS1ahO
 var params = new URLSearchParams(location.search);
 var IS_TEACHER = params.has('teacher');
 var view = params.get('class') || params.get('year') || '';   // '' = all classes
+var order = [], holdUntil = 0, holdTimer;   // cards only move after a pause in clicking
 var password = '', server = [], queue = [], sending = false, version = 0;
 function api(body){
   var options = body ? { method: 'POST', body: JSON.stringify(body) } : {};
@@ -101,7 +102,9 @@ function card(c, group, big){
     var buttons = node('div','buttons');
     [-5,-1,1,5].forEach(function(d){
       var b = node('button', d < 0 ? 'minus' : '', (d > 0 ? '+' : '') + d);
-      b.onclick = function(){ queue.push({ name: c.name, delta: d }); draw(); send(); };
+      b.onclick = function(){
+        holdUntil = Date.now() + 2500; clearTimeout(holdTimer); holdTimer = setTimeout(draw, 2550);
+        queue.push({ name: c.name, delta: d }); draw(); send(); };
       buttons.appendChild(b);
     });
     box.appendChild(buttons);
@@ -110,6 +113,8 @@ function card(c, group, big){
 }
 function draw(){
   var all = scores(), year = view.charAt(0), board = el('board');
+  var held = Date.now() < holdUntil, oldTop = {};
+  Array.prototype.forEach.call(board.querySelectorAll('[data-name]'), function(n){ oldTop[n.dataset.name] = n.getBoundingClientRect().top; });
   el('tabs').textContent = ''; el('classes').textContent = ''; board.textContent = '';
   tab('tabs', 'All', '');
   ['1','2','3'].forEach(function(y){ tab('tabs', 'Year ' + y, y); });
@@ -118,7 +123,10 @@ function draw(){
   ['1','2','3'].forEach(function(y){
     if (view && y !== year) return;
     var group = all.filter(function(c){ return c.name.charAt(0) === y; });
-    group.sort(function(a,b){ return b.points - a.points || a.name.localeCompare(b.name); });
+    group.sort(function(a,b){
+      if (held) return order.indexOf(a.name) - order.indexOf(b.name);
+      return b.points - a.points || a.name.localeCompare(b.name);
+    });
     if (!view) {
       var h = node('h2','', 'Year ' + y);
       h.onclick = function(){ go(y); };
@@ -126,8 +134,17 @@ function draw(){
     }
     group.forEach(function(c){
       if (view.length > 1 && c.name !== view) return;
-      board.appendChild(card(c, group, view.length > 1));
+      var box = card(c, group, view.length > 1);
+      box.dataset.name = c.name;
+      board.appendChild(box);
     });
+  });
+  // slide cards from their old place to the new one
+  var cards = Array.prototype.slice.call(board.querySelectorAll('[data-name]'));
+  order = cards.map(function(n){ return n.dataset.name; });
+  cards.forEach(function(n){
+    var move = oldTop[n.dataset.name] - n.getBoundingClientRect().top;
+    if (move && n.animate) n.animate([{ transform: 'translateY(' + move + 'px)' }, { transform: 'none' }], { duration: 1200, easing: 'ease-in-out' });
   });
 }
 function load(){
