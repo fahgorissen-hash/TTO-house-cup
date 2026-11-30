@@ -57,6 +57,13 @@ var params = new URLSearchParams(location.search);
 var IS_TEACHER = params.has('teacher');
 var view = params.get('class') || params.get('year') || '';   // '' = all classes
 var order = [], holdUntil = 0, holdTimer;   // cards only move after a pause in clicking
+// ?add=1 or ?add=-1 (the PowerPoint buttons): change one token as soon as the page opens
+var quick = Number(params.get('add'));
+if (!IS_TEACHER || view.length < 2 || (quick !== 1 && quick !== -1)) quick = 0;
+if (params.has('add')) {   // take it out of the address, so refreshing does not count twice
+  params.delete('add');
+  history.replaceState(null, '', location.pathname + '?' + params.toString());
+}
 var password = '', server = [], queue = [], sending = false, version = 0;
 function api(body){
   var options = body ? { method: 'POST', body: JSON.stringify(body) } : {};
@@ -164,7 +171,7 @@ function send(){
   var q = queue[0];
   api({ action: 'change', password: password, className: q.name, delta: q.delta }).then(function(d){
     server = d.classes; queue.shift(); sending = false; version++; draw();
-    say(queue.length ? 'Saving...' : 'Saved ✓'); send();
+    say(queue.length ? 'Saving...' : (q.delta > 0 ? '+' : '') + q.delta + ' for ' + q.name + ' saved ✓'); send();
   }).catch(function(e){
     queue = []; sending = false; draw();
     if (e.message === 'Wrong password') { store(null); password = ''; showLogin(true); draw(); }
@@ -180,7 +187,8 @@ function showLogin(yes){
 function login(p){
   if (!API_URL) { load(); return; }
   api({ action: 'login', password: p })
-    .then(function(){ password = p; store(p); showLogin(false); say(''); draw(); })
+    .then(function(){ password = p; store(p); showLogin(false); say(''); draw();
+      if (quick) { queue.push({ name: view, delta: quick }); quick = 0; draw(); send(); } })
     .catch(function(e){ if (e.fromServer) store(null); showLogin(true); say(e.message); });
 }
 if (IS_TEACHER) {
